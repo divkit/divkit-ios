@@ -5,7 +5,7 @@ import PackageDescription
 let vgsl = (
   url: "https://github.com/yandex/vgsl.git",
   packageName: "vgsl",
-  versionRange: Version("8.3.0")..<Version("9.0.0")
+  versionRange: Version("8.4.0")..<Version("9.0.0")
 )
 
 let package = Package(
