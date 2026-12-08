@@ -5,6 +5,8 @@ import VGSL
 public typealias ExpressionErrorTracker = (ExpressionError) -> Void
 
 public final class ExpressionResolver {
+  let textScale: DivTextScale
+
   private let customFunctionsStorageProvider: (String) -> DivFunctionsStorage?
   private let functionsProvider: FunctionsProvider
   private let variableValueProvider: (String) -> Any?
@@ -48,11 +50,13 @@ public final class ExpressionResolver {
   }
 
   init(
+    textScale: DivTextScale = .disabled,
     functionsProvider: FunctionsProvider,
     customFunctionsStorageProvider: @escaping (String) -> DivFunctionsStorage?,
     variableValueProvider: @escaping (String) -> Any?,
     errorTracker: @escaping ExpressionErrorTracker
   ) {
+    self.textScale = textScale
     self.functionsProvider = functionsProvider
     self.customFunctionsStorageProvider = customFunctionsStorageProvider
     self.variableValueProvider = variableValueProvider
@@ -66,6 +70,7 @@ public final class ExpressionResolver {
     persistentValuesStorage: DivPersistentValuesStorage,
     reporter: DivReporter
   ) {
+    self.textScale = .disabled
     self.functionsProvider = FunctionsProvider(
       persistentValuesStorage: persistentValuesStorage,
       cardId: path.cardId
@@ -214,21 +219,34 @@ public final class ExpressionResolver {
     return nil
   }
 
-  private func resolveStringBasedLink<String>(_ link: ExpressionLink<String>) -> String? {
-    resolveStringBasedLink(link, initializer: { $0 as? String })
+  private func resolveStringBasedLink<String>(
+    _ link: ExpressionLink<String>,
+    escapeEvaluatedValues: Bool = false
+  ) -> String? {
+    resolveStringBasedLink(
+      link,
+      initializer: { $0 as? String },
+      escapeEvaluatedValues: escapeEvaluatedValues
+    )
   }
 
   private func resolveStringBasedLink<T>(
     _ link: ExpressionLink<T>,
-    initializer: (String) -> T?
+    initializer: (String) -> T?,
+    escapeEvaluatedValues: Bool = false
   ) -> T? {
     var stringValue = ""
+
+    func appendEvaluated(_ value: String) {
+      stringValue += escapeEvaluatedValues ? ExpressionValueConverter.escape(value) : value
+    }
+
     for item in link.items {
       switch item {
       case let .calcExpression(expression):
         do {
           if let value: String = try evaluate(expression) {
-            stringValue += value
+            appendEvaluated(value)
           }
         } catch {
           errorTracker(ExpressionError(error.localizedDescription, expression: link.rawValue))
@@ -239,7 +257,7 @@ public final class ExpressionResolver {
       case let .nestedExpression(expression):
         if let nestedLink: ExpressionLink<String> = resolveNestedLink(expression),
            let value: String = resolveStringBasedLink(nestedLink) {
-          stringValue += value
+          appendEvaluated(value)
         }
       }
     }
@@ -256,7 +274,10 @@ public final class ExpressionResolver {
   }
 
   private func resolveNestedLink<T>(_ nestedLink: ExpressionLink<String>) -> ExpressionLink<T>? {
-    guard let expressionString: String = resolveStringBasedLink(nestedLink) else {
+    guard let expressionString: String = resolveStringBasedLink(
+      nestedLink,
+      escapeEvaluatedValues: true
+    ) else {
       return nil
     }
     return ExpressionLink<T>(
@@ -324,6 +345,7 @@ public final class ExpressionResolver {
 extension ExpressionResolver {
   func modifying(variableValueProvider: @escaping (String) -> Any?) -> ExpressionResolver {
     ExpressionResolver(
+      textScale: textScale,
       functionsProvider: functionsProvider,
       customFunctionsStorageProvider: customFunctionsStorageProvider,
       variableValueProvider: {
